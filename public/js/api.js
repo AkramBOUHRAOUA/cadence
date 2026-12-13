@@ -24,6 +24,7 @@ export const api = {
   deleteBusy: (id) => call('DELETE', `/api/busy/${id}`),
   check: (unitId, line, text, checked) => call('POST', '/api/units/check', { unitId, line, text, checked }),
   rescan: () => call('POST', '/api/vault/rescan'),
+  ignoreEvent: (id, ignored) => call('POST', '/api/events/ignore', { id, ignored }),
   refreshTimetable: () => call('POST', '/api/timetable/refresh'),
   upload: (text) => call('POST', '/api/timetable/upload', { text }),
   removeUpload: () => call('DELETE', '/api/timetable/upload'),

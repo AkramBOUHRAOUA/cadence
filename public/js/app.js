@@ -220,6 +220,7 @@ const actions = {
   'delete-exam': (el) => run(api.deleteExam(el.dataset.id), 'Exam removed'),
   'delete-busy': (el) => run(api.deleteBusy(el.dataset.id), 'Removed'),
   'remove-upload': () => run(api.removeUpload(), 'Uploaded timetable removed'),
+  'ignore-event': (el) => run(api.ignoreEvent(el.dataset.id, el.dataset.ignored !== 'true'), el.dataset.ignored !== 'true' ? 'Marked as free: study can be planned here' : 'Counted as busy again'),
   goto: (el) => { store.view = el.dataset.view; location.hash = store.view; render(); },
 };
 

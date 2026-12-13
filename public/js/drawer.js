@@ -126,10 +126,15 @@ function examBody(d, exam, now) {
 function classDrawer(d, c) {
   const days = Math.round((startOfDay(c.start) - startOfDay(Date.now())) / DAY);
   const body = `
-    <div class="kind-line"><span class="kind-badge class">Class</span></div>
+    <div class="kind-line"><span class="kind-badge class">Class</span>${c.ignored ? '<span class="status-badge done">You are free</span>' : ''}</div>
     <h2>${esc(c.title)}</h2>
     <div class="when">${icon('clock', 14)} ${fmt.full.format(c.start)} · ${hhmm(c.start)} – ${hhmm(c.end)} <span class="muted">(${relDays(c.start, Date.now())})</span></div>
     ${c.location ? `<div class="when">${icon('mapPin', 14)} ${esc(c.location)}</div>` : ''}
+    <div class="actions-row">
+      <button class="btn ${c.ignored ? 'ghost' : 'success'}" data-action="ignore-event" data-id="${esc(`${c.uid}|${c.start}`)}" data-ignored="${!!c.ignored}">
+        ${icon(c.ignored ? 'undo' : 'check', 16)} ${c.ignored ? 'Count it as busy again' : 'I’m free during this'}</button>
+    </div>
+    ${c.ignored ? '<p class="muted small">Cadence ignores this event and may plan study during it.</p>' : ''}
     ${c.description ? `<pre class="desc">${esc(c.description)}</pre>` : ''}
     ${c.subject
       ? `<p class="muted small">Matched to <b>${esc(subjectName(d, c.subject))}</b>: after this class, that subject gets a small boost for 2 days${days < 0 ? '' : ' to review while it is fresh'}.</p>`

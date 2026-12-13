@@ -216,6 +216,8 @@ h1, h2, h3 { margin: 0; font-weight: 650; letter-spacing: -0.01em; }
 .ev.class { background: rgba(58, 61, 78, 0.8); border: 1px solid rgba(98, 114, 164, 0.3); border-left: 3px solid color-mix(in srgb, var(--c) 55%, #6272a4); }
 .ev.class .ev-meta { color: var(--muted); }
 .ev.class .ev-title { color: var(--fg); }
+.ev.class.ignored { background: transparent; border-style: dashed; opacity: 0.45; z-index: 1; }
+.ev.class.ignored .ev-title { text-decoration: line-through; }
 
 .ev.session { background: linear-gradient(160deg, var(--bg), var(--bg2)), #262836; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-left: 3px solid var(--c); box-shadow: 0 4px 14px color-mix(in srgb, var(--c) 12%, transparent); }
 .ev.compact .ev-title em { font-style: normal; color: var(--c); font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.06em; margin-right: 2px; }

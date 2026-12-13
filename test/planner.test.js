@@ -37,6 +37,15 @@ test('never schedules over classes, lunch or busy blocks, and respects daily cap
   assert.ok(monday.reduce((a, s) => a + (s.end - s.start), 0) <= 120 * 60000, 'class-day cap');
 });
 
+test('a long busy block (work day) gets the class-day cap and a travel gap', () => {
+  const day = new Date(2026, 11, 14).getTime();
+  const busy = [{ kind: 'once', start: day + 8 * H, end: day + 18 * H }];
+  const { sessions } = plan({ ...base, busy, sessions: [], units: [unit('algo', 1), unit('bdd', 1), unit('algo', 2)] });
+  const monday = sessions.filter((s) => s.start < day + 24 * H);
+  assert.ok(monday.every((s) => s.start >= day + 18.25 * H), 'after work + gap');
+  assert.ok(monday.reduce((a, s) => a + (s.end - s.start), 0) <= 120 * 60000, 'class-day cap');
+});
+
 test('learns chapters in order and interleaves subjects', () => {
   const { sessions } = plan({ ...base, sessions: [], units: [unit('algo', 1), unit('algo', 2), unit('bdd', 1)] });
   const algo = sessions.filter((s) => s.subject === 'algo' && s.kind === 'learn');

@@ -289,9 +289,16 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
       classDay = true;
       blocks.push([c.start - buffer, c.end + buffer]);
     }
+    // Busy blocks (work, sport…) get the same travel gap as classes; a long one
+    // (2 h or more, like a work day) makes it a "class day" with the lower cap.
     for (const b of busy) {
-      if (b.kind === 'weekly' && Number(b.weekday) === wd) blocks.push([atTime(day, b.start), atTime(day, b.end)]);
-      else if (b.kind === 'once' && b.end > day && b.start < nextDay) blocks.push([b.start, b.end]);
+      let range = null;
+      if (b.kind === 'weekly' && Number(b.weekday) === wd) range = [atTime(day, b.start), atTime(day, b.end)];
+      else if (b.kind === 'once' && b.end > day && b.start < nextDay) range = [b.start, b.end];
+      if (!range) continue;
+      blocks.push([range[0] - buffer, range[1] + buffer]);
+      const inDay = Math.min(range[1], nextDay) - Math.max(range[0], day);
+      if (inDay >= 2 * 3600000 && inDay < 20 * 3600000) classDay = true;
     }
     let usedToday = 0;
     for (const s of kept) {

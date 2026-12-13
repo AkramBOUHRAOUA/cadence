@@ -30,7 +30,7 @@ function weekEvents(d, ws, we) {
   const out = [];
   for (const c of d.timetable.events) {
     if (c.end <= ws || c.start >= we) continue;
-    out.push({ type: c.allDay ? 'allday' : 'class', id: `${c.uid}|${c.start}`, start: c.start, end: c.end, title: c.title, location: c.location, subject: c.subject });
+    out.push({ type: c.allDay ? 'allday' : 'class', id: `${c.uid}|${c.start}`, start: c.start, end: c.end, title: c.title, location: c.location, subject: c.subject, ignored: c.ignored });
   }
   for (const s of d.sessions) {
     if (s.end <= ws || s.start >= we || s.status === 'skipped') continue;
@@ -83,7 +83,7 @@ function eventHTML(d, ev, dayStartMs, startMin) {
   const time = `${hhmm(ev.start)} – ${hhmm(ev.end)}`;
   if (ev.type === 'class') {
     const c = subjectColor(d, ev.subject);
-    return `<button class="ev class${compact}" style="${pos};--c:${c}" data-action="open-class" data-id="${esc(ev.id)}" title="${esc(`${ev.title}\n${time}${ev.location ? `\n${ev.location}` : ''}`)}">
+    return `<button class="ev class${compact}${ev.ignored ? ' ignored' : ''}" style="${pos};--c:${c}" data-action="open-class" data-id="${esc(ev.id)}" title="${esc(`${ev.title}\n${time}${ev.location ? `\n${ev.location}` : ''}`)}">
       <span class="ev-title">${esc(ev.title)}</span>
       <span class="ev-meta">${time}${ev.location ? ` · ${esc(ev.location)}` : ''}</span>
     </button>`;
@@ -244,7 +244,7 @@ function todayPanel(d, now) {
   }
 
   const items = [
-    ...d.timetable.events.filter((c) => !c.allDay && c.start < tomorrow && c.end > today).map((c) => ({ type: 'class', start: c.start, end: c.end, c })),
+    ...d.timetable.events.filter((c) => !c.allDay && !c.ignored && c.start < tomorrow && c.end > today).map((c) => ({ type: 'class', start: c.start, end: c.end, c })),
     ...sessions.filter((s) => s.start < tomorrow && s.end > today).map((s) => ({ type: 'session', start: s.start, end: s.end, s })),
   ].sort((a, b) => a.start - b.start);
 

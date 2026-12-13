@@ -39,7 +39,7 @@ export const DEFAULT_SETTINGS = {
 export const PALETTE = ['#bd93f9', '#ff79c6', '#8be9fd', '#50fa7b', '#ffb86c', '#f1fa8c', '#ff5555', '#a4b9ef', '#d6acff', '#69ff94', '#ffd3a8', '#9aedfe'];
 
 function emptyState() {
-  return { version: 1, settings: { ...DEFAULT_SETTINGS }, subjects: {}, exams: [], busy: [], sessions: [] };
+  return { version: 1, settings: { ...DEFAULT_SETTINGS }, subjects: {}, exams: [], busy: [], sessions: [], ignoredEvents: [] };
 }
 
 export function loadState() {

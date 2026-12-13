@@ -35,8 +35,10 @@ function syncSubjects() {
   });
 }
 
+// Timetable events, with `ignored` set on the ones the user said they are free during.
 function classes() {
-  return matchSubjects(timetable.events, state.subjects);
+  const ignored = new Set(state.ignoredEvents);
+  return matchSubjects(timetable.events, state.subjects).map((e) => ({ ...e, ignored: ignored.has(`${e.uid}|${e.start}`) }));
 }
 
 function ingestTicks() {
@@ -68,7 +70,7 @@ function replan(reason) {
     busy: state.busy,
     sessions: state.sessions,
     units: vault.units,
-    classes: classes(),
+    classes: classes().filter((c) => !c.ignored),
   });
   state.sessions = result.sessions.filter((s) => s.end > now - 120 * DAY);
   lastPlanDay = startOfDay(now);
@@ -239,6 +241,18 @@ route('POST', '/api/units/check', (body) => {
   setChecklistItem(state.settings, String(body.unitId), Number(body.line), String(body.text), !!body.checked);
   rescanVault();
   replan('checklist updated');
+  return payload();
+});
+
+route('POST', '/api/events/ignore', (body) => {
+  const id = String(body.id || '');
+  if (!timetable.events.some((e) => `${e.uid}|${e.start}` === id)) throw httpError(404, 'Event not found');
+  const set = new Set(state.ignoredEvents);
+  if (body.ignored) set.add(id); else set.delete(id);
+  // forget ignored events that are long gone
+  const known = new Set(timetable.events.map((e) => `${e.uid}|${e.start}`));
+  state.ignoredEvents = [...set].filter((x) => known.has(x));
+  replan(body.ignored ? 'event ignored' : 'event counted again');
   return payload();
 });
 
