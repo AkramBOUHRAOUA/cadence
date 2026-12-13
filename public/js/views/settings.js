@@ -45,7 +45,7 @@ export function renderSettings(store) {
 
     <section class="card form-card">
       <h3>${icon('calendar', 18)} Timetable</h3>
-      <p class="muted small"><b>ADE (AMU ENT):</b> open your timetable, click <b>Export agenda</b> / the export icon, choose iCal and copy the link. Any <code>.ics</code> link works (one per line): the server fetches it, so it stays in sync.</p>
+      <p class="muted small"><b>ADE:</b> open your timetable, click <b>Export agenda</b> / the export icon, choose iCal and copy the link. Any <code>.ics</code> link works (one per line): the server fetches it, so it stays in sync.</p>
       <label class="field full"><span class="field-label">Calendar links</span>
         <textarea class="input mono" rows="3" data-setting="calendarUrls" placeholder="https://ade-web…/anonymous_cal.jsp?resources=…&calType=ical">${esc(s.calendarUrls.join('\n'))}</textarea></label>
       ${sources ? `<div class="sources">${sources}</div>` : ''}

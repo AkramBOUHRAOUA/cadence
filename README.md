@@ -1,62 +1,65 @@
 # Cadence
 
-**A desktop study planner that plans itself.** Cadence reads your university timetable (any iCal link, such as an ADE export) and your course notes in an [Obsidian](https://obsidian.md) vault, then fills your free time with study sessions: learning chapters in order, spaced reviews, and exam preparation. If you don't tick a session off, it moves that session to a later slot without being asked.
+Cadence is a desktop study planner. You give it your class timetable (an iCal link) and an Obsidian vault with your course notes, and it fills the gaps in your week with study sessions. If you skip a session, it doesn't just sit there marked as late. It gets moved to the next free slot that works.
+
+I wanted something that knows when I'm in class, knows which chapters I still haven't gone through, and stops me from leaving everything until the week before the exams. Calendar apps don't know anything about your notes, and to-do apps don't know when you're free, so I wrote this.
 
 ![Planner view](docs/planner.png)
 
-- **A real desktop app** (Electron): its own window, a tray icon, a notification before each session, and an option to start at login.
-- **No runtime dependencies.** The planning engine is plain Node.js, and the interface is vanilla JavaScript with no build step.
-- **Local-first.** Nothing leaves your machine except the calendar download. Your data is a JSON file in `~/.config/Cadence/data`.
-- **Two-way Obsidian sync.** Progress comes from checklists inside your notes, and ticking an item in the app writes it back to the note.
+## What it does
 
-## Features
+**Reads your timetable.** You paste one or more `.ics` links (ADE, which a lot of French universities use, works fine, and so do Google or Outlook calendar links) or import a file. Cadence downloads it every few hours. Study sessions never land on a class, your lunch break, or the 15 minutes before and after a class.
 
-| | |
-|---|---|
-| 📅 **Timetable sync** | Subscribe to one or more `.ics` links (ADE / university ENT, Google, Outlook…) or import a file. The server fetches them, so there are no CORS problems, and refreshes them on a schedule. |
-| 📚 **Reads your vault** | Every note in `<vault>/<subject>/resumes/` becomes a chapter. Its *"Je sais faire"* checklist (the heading is configurable) measures how well you know it. |
-| 🧠 **Automatic planning** | Sessions go into free slots around classes, lunch, travel buffers and your own busy blocks, with daily limits for class days and free days. |
-| 🔁 **Self-rescheduling** | A session not marked done by the end of its slot becomes *missed*. The chapter gets a priority boost and the plan rebuilds itself. |
-| 🎯 **Exam-aware** | The closer an exam, the more its subject is planned. In the final week, unlearnt chapters come first, then past-paper sessions. |
-| 🗓️ **Spaced repetition** | Once a chapter's checklist is fully ticked, it gets reviews after 1, 3, 7, 14 and 30 days. |
-| ✅ **Planning note** | The plan is also written to `_planner/Planning.md` in your vault. Tick a session there and Cadence marks it done. |
-| 🎨 **Dracula theme** | A dark interface with a week calendar, a *today* panel, per-subject progress, and a detail drawer for each session. |
+**Reads your notes.** Every note in `<vault>/<subject>/resumes/` counts as a chapter. If the note has a checklist under a heading like "Je sais faire" (you can change the heading), the ticked items are how Cadence knows how well you know that chapter. Ticking an item in the app writes the `[x]` into the note, and ticking it in Obsidian shows up in the app.
 
-![Session drawer](docs/session.png)
+**Plans and re-plans.** Chapters are learnt in order, subjects are mixed across the day, and once a chapter's checklist is fully ticked it comes back for short reviews after 1, 3, 7, 14 and 30 days. When a session ends and you haven't marked it done, it's counted as missed and the plan is rebuilt with that chapter a bit higher up.
+
+**Knows about exams.** Add an exam and its subject gets more time the closer the date gets. In the last week it puts unfinished chapters first, then sessions for past papers.
+
+**Handles real life.** You can add busy blocks (a job, sport, a trip), either weekly or one-off. A long block like a work day is treated the same as a day of classes, so you only get a couple of hours in the evening. If an event in your timetable doesn't actually apply to you, open it and click "I'm free during this". There's also a "Done for today" button for the days when it's not happening.
+
+**Lives in the tray.** It's a normal desktop app with its own window. It sends a notification 5 minutes before a session and another at the end asking if you finished. Closing the window keeps it running in the tray. It can also start when you log in.
+
+There's also a `Planning.md` note written into your vault (in `_planner/`) with the next 7 days, so you can tick sessions off from Obsidian too.
+
+![Session details](docs/session.png)
 
 ![Courses view](docs/courses.png)
 
 ## Install
 
-Download `cadence_x.y.z_amd64.deb` (Debian/Ubuntu) or `Cadence-x.y.z.AppImage` from the releases page, then:
+Grab the `.deb` (Debian, Ubuntu) or the AppImage from the [releases page](https://github.com/AkramBOUHRAOUA/cadence/releases).
 
 ```bash
-sudo apt install ./cadence_1.0.0_amd64.deb      # then open "Cadence" from your app menu
+sudo apt install ./cadence_1.1.0_amd64.deb
 ```
 
-### From source
+Then open Cadence from your app menu. The AppImage needs `libfuse2` on recent Ubuntu versions.
+
+To run it from source you need Node.js 20 or newer:
 
 ```bash
 git clone https://github.com/AkramBOUHRAOUA/cadence.git
 cd cadence
 npm install
-npm start          # run the desktop app (on Ubuntu 24.04+ from source: npm start -- --no-sandbox)
-npm run dist       # build dist/*.deb and dist/*.AppImage
-npm run web        # optional: the same app in a browser, on http://localhost:4747
+npm start           # on Ubuntu 24.04 from source: npm start -- --no-sandbox
+npm run dist        # builds the .deb and the AppImage into dist/
+npm run web         # same app in a browser at http://localhost:4747, handy for development
 ```
 
-### First run
+## Setting it up
 
-Open **Settings**:
+Go to Settings:
 
-1. **Vault folder**: click *Browse…* and pick your Obsidian vault.
-2. **Calendar links**: one `.ics` URL per line.
-   - *ADE (Aix-Marseille Université ENT):* open your timetable, click **Export agenda** (the export icon), choose iCal and copy the generated link.
-3. **Exams & time off**: add your exam dates and anything that should never get a study session (job, sport…).
+1. Vault folder: click Browse and pick your Obsidian vault.
+2. Calendar links: paste your `.ics` link, one per line. In ADE it's the "Export agenda" button, then choose iCal and copy the link it gives you.
+3. Then go to "Exams & time off" and add your exam dates and anything you can't move.
 
-When you close the window, Cadence keeps running in the tray, so reminders and re-planning still work. Quit from the tray menu, or with Ctrl+Q.
+Class titles are matched to subjects with keywords. If a class isn't coloured, open its subject in the Courses page and add a word from the class title.
 
-## Vault layout
+## How the notes should look
+
+Something like this:
 
 ```
 vault/
@@ -65,15 +68,11 @@ vault/
 │       ├── 01 - Arrays and sorting.md
 │       └── 02 - Lists.md
 ├── databases/
-│   └── resumes/…
-└── _planner/Planning.md      ← written by Cadence (folders starting with _ are ignored)
+│   └── resumes/
+└── _planner/Planning.md      (written by Cadence, folders starting with _ are skipped)
 ```
 
-A chapter note can be anything. Cadence uses:
-
-- the leading number of the file name, to learn chapters **in order**;
-- the frontmatter `matiere:` field, as the subject's display name;
-- the checklist under the configured heading, as **mastery**:
+The number at the start of the file name sets the order. The `matiere:` field in the frontmatter, if there is one, becomes the subject's name. The length of the note decides how many 50-minute sessions it gets (1 to 4). And the checklist is what counts as progress:
 
 ```markdown
 ## Je sais faire
@@ -81,43 +80,37 @@ A chapter note can be anything. Cadence uses:
 - [ ] Simulate quicksort by hand on a 5-cell array.
 ```
 
-- the length of the note, to estimate how many 50-minute learn sessions it needs (1 to 4).
+A note without a checklist still works. Progress then just comes from the sessions you've finished.
 
-## How the planner decides
+## How it picks what to study
 
-Each run is deterministic. With the same inputs you get the same plan, so the plan only moves when something actually changes.
+Every time something changes, the planner goes through the same steps:
 
-1. Past sessions that were never ticked become **missed**. Pinned sessions, finished ones and the session in progress are kept; every other future session is rebuilt.
-2. Free time for the next *N* days = your study window − classes (± buffer) − lunch − busy blocks − kept sessions, capped per day.
-3. Slots are filled earliest-first with the highest-scoring candidate:
-   - **learn**: the next unfinished chapters of each subject, in order;
-   - **review**: learnt chapters whose spaced-repetition date has come;
-   - **exam prep**: during the last 7 days before an exam, once its chapters are learnt.
-4. The score combines subject difficulty, exam proximity, missed sessions, time since the subject was last studied, and a boost when you had a class in that subject in the last 2 days. It also penalises studying the same subject twice in a row, so subjects alternate.
+1. Sessions whose time has passed without being ticked become missed. Finished sessions, pinned ones and the one happening right now stay where they are. Everything else in the future gets thrown away and planned again.
+2. It works out the free time for the next 14 days: your study hours, minus classes and busy blocks (with a gap around them), minus lunch, with a daily limit (2 hours on days with classes or work, 4 on free days by default).
+3. It fills that time from the earliest slot onwards. For each slot it scores the options (the next chapter of each subject, reviews that are due, exam prep) and takes the best one. The score goes up with exam proximity, subject difficulty, missed sessions, how long since you last touched the subject, and whether you had a class in it in the last two days. Doing the same subject twice in a row is penalised.
 
-The engine lives in [`src/planner.js`](src/planner.js) and is covered by tests.
+The same inputs always give the same plan, so it only moves when something really changed. All of this is in `src/planner.js`.
 
-## Development
-
-```bash
-npm test        # node:test suites for the iCal parser, the vault reader and the planner
-```
+## Code
 
 ```
-electron/main.js     desktop shell: window, tray, notifications, start at login, private app:// scheme
-electron/preload.cjs bridge between the shell and the page
-src/core.js          state, API routes, background sync loop
-server.js            optional web mode (same core over HTTP + Server-Sent Events)
-src/ics.js           iCalendar parser (folding, TZID, all-day, DAILY/WEEKLY RRULE, EXDATE)
-src/vault.js         reads chapter notes, writes checklist ticks back
-src/planner.js       scheduling engine
-src/timetable.js     fetches calendars, matches classes to subjects by keyword
-src/note.js          two-way Planning.md note
-public/              single-page front end (vanilla JS modules + CSS)
+electron/main.js       window, tray, notifications, start at login
+electron/preload.cjs   bridge between the window and the main process
+src/core.js            state, API routes, background sync
+src/planner.js         the scheduling
+src/ics.js             iCal parser (line folding, time zones, all-day events, weekly/daily repeats)
+src/vault.js           reading notes and writing checklist ticks back
+src/timetable.js       downloading calendars, matching classes to subjects
+src/note.js            the Planning.md note
+server.js              web mode (npm run web)
+public/                the interface, plain JavaScript and CSS
 ```
 
-Environment variables: `CADENCE_DATA` (data folder) and, for web mode, `PORT` (default `4747`) and `HOST` (default `127.0.0.1`).
+The planner, the iCal parser and the note reader have tests: `npm test`.
+
+The desktop app talks to the core through a private `app://` scheme, so it doesn't open any network port. Your data stays in `~/.config/Cadence/data`. The only thing it downloads is your calendar.
 
 ## License
 
-[MIT](LICENSE) © Akram Bouhraoua
+MIT, see [LICENSE](LICENSE).
