@@ -1,0 +1,9 @@
+{
+  "name": "Cadence — study planner",
+  "short_name": "Cadence",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1e1f29",
+  "theme_color": "#21222c",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

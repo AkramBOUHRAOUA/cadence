@@ -1,0 +1,62 @@
+{
+  "name": "cadence",
+  "version": "1.0.0",
+  "description": "A desktop study planner that reads your university timetable (iCal) and your Obsidian course notes, then plans and re-plans your revision on its own.",
+  "main": "electron/main.js",
+  "desktopName": "cadence.desktop",
+  "homepage": "https://github.com/AkramBOUHRAOUA/cadence",
+  "type": "module",
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.js",
+    "test": "node --test test/",
+    "dist": "electron-builder --linux deb AppImage",
+    "pack": "electron-builder --linux dir"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "study-planner",
+    "obsidian",
+    "ical",
+    "scheduler",
+    "spaced-repetition"
+  ],
+  "author": {
+    "name": "Akram Bouhraoua",
+    "email": "134709592+AkramBOUHRAOUA@users.noreply.github.com"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^41.7.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.akrambouhraoua.cadence",
+    "productName": "Cadence",
+    "copyright": "Copyright © 2026 Akram Bouhraoua",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "public/**",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "Education",
+      "icon": "build/icons",
+      "executableName": "cadence",
+      "synopsis": "Self-scheduling study planner for your timetable and Obsidian notes",
+      "maintainer": "Akram Bouhraoua <134709592+AkramBOUHRAOUA@users.noreply.github.com>",
+      "syncDesktopName": true
+    }
+  }
+}
