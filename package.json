@@ -9,7 +9,7 @@
   "scripts": {
     "start": "electron .",
     "web": "node server.js",
-    "test": "node --test test/",
+    "test": "node --test",
     "dist": "electron-builder --linux deb AppImage",
     "pack": "electron-builder --linux dir",
     "dist:win": "electron-builder --win nsis",
