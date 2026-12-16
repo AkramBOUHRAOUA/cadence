@@ -152,7 +152,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
   const reuse = new Map();
   for (const s of sessions) {
     if (s.status !== 'planned' || s.pinned || s.start < now) kept.push(s);
-    else reuse.set(`${s.kind}|${s.unitId ?? s.examId}|${s.start}`, s.id);
+    else reuse.set(`${s.kind}|${s.unitId ?? s.examId ?? s.subject}|${s.start}`, s.id);
   }
 
   const prog = progressFromSessions(kept);
@@ -188,6 +188,34 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
   const nextExam = (subject, t) => (examsBySubject[subject] || []).find((e) => e.date > t) || null;
   const examSims = Object.values(examsBySubject).flat().map((e) => ({ exam: e, subject: e.subject, perDay: {}, count: 0 }));
 
+  // Flashcards (Spaced Repetition plugin): cards already scheduled by the plugin
+  // come due on their date; new cards are introduced once their chapter is learnt.
+  const cardMin = S.flashcardMinutes || 20;
+  const cardPools = {};
+  if (S.flashcards !== false) {
+    for (const x of sims) {
+      const c = x.unit.cards;
+      if (!c || (!c.due.length && !c.newCount)) continue;
+      const pool = (cardPools[x.subject] ??= { subject: x.subject, due: [], clearedUntil: 0, introduced: 0, perDay: {} });
+      pool.due.push(...c.due);
+    }
+    for (const s of kept) {
+      if (s.kind === 'cards' && cardPools[s.subject] && (s.status === 'done' || s.status === 'planned')) {
+        const k = startOfDay(s.start);
+        cardPools[s.subject].perDay[k] = (cardPools[s.subject].perDay[k] || 0) + 1;
+      }
+    }
+  }
+  const newCardsAvailable = (pool, t) => sims
+    .filter((x) => x.subject === pool.subject && x.learnedAt !== null && x.learnedAt <= t)
+    .reduce((a, x) => a + (x.unit.cards?.newCount || 0), 0) - pool.introduced;
+  const cardsFor = (pool, t) => {
+    const endOfDay = addDays(startOfDay(t), 1);
+    const due = pool.due.filter((d) => d < endOfDay && d >= pool.clearedUntil).length;
+    const fresh = Math.max(0, Math.min(newCardsAvailable(pool, t), S.newCardsPerDay ?? 20));
+    return { due, fresh, total: due + fresh };
+  };
+
   const classEnds = {};
   for (const c of classes) if (c.subject && !c.allDay) (classEnds[c.subject] ??= []).push(c.end);
 
@@ -196,7 +224,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
 
   const learnMin = S.sessionMinutes;
   const reviewMin = S.reviewMinutes;
-  const minDur = Math.min(learnMin, reviewMin);
+  const minDur = Math.min(learnMin, reviewMin, S.flashcards !== false ? cardMin : Infinity);
 
   function score(subject, t, day) {
     const subj = subjects[subject] || {};
@@ -207,13 +235,22 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
     const since = lastSubjectAt[subject] ? (t - lastSubjectAt[subject]) / DAY : 10;
     s *= 1 + Math.min(10, Math.max(0, since)) * 0.04;
     if ((classEnds[subject] || []).some((end) => end <= t && t - end < 2 * DAY)) s *= 1.25;
-    if (day.lastSubject === subject) s *= 0.55;
+    if (day.lastSubject === subject) s *= 0.3; // mix subjects across the day
     return { s, ex };
   }
 
   function subjectCap(subject, t) {
     const ex = nextExam(subject, t);
     return (S.maxPerSubjectPerDay || 2) + (ex && ex.date - t < 3 * DAY ? 1 : 0);
+  }
+
+  // Learning still to do before the next exam, per day left: a subject with a
+  // lot left to learn must not be crowded out by reviews of subjects already known.
+  function backlog(subject, t, ex) {
+    if (!ex) return 1;
+    const left = sims.reduce((a, x) => a + (x.subject === subject ? x.remaining : 0), 0);
+    const days = Math.max(1, (ex.date - t) / DAY);
+    return 1 + Math.min(3, 2.5 * (left / days));
   }
 
   function pick(t, room, day) {
@@ -233,7 +270,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
       if (t < x.notBefore) continue;
       if ((day.count[x.subject] || 0) >= subjectCap(x.subject, t)) continue;
       const { s } = score(x.subject, t, day);
-      let v = s * (r === 0 ? 1 : examSoon ? 0.8 : 0.55) * (1 + 0.35 * x.missed);
+      let v = s * (r === 0 ? 1 : examSoon ? 0.8 : 0.55) * (1 + 0.35 * x.missed) * backlog(x.subject, t, ex);
       if (day.lastUnit === x.unit.id) v *= 0.4;
       consider({ kind: 'learn', sim: x, dur: learnMin }, v);
     }
@@ -245,6 +282,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
         if (due > t + 30 * MIN) continue;
         if ((day.count[x.subject] || 0) >= subjectCap(x.subject, t)) continue;
         if (day.lastUnit === x.unit.id) continue;
+        if (day.reviewsInRow >= (S.maxReviewsInRow || 3)) continue;
         const { s } = score(x.subject, t, day);
         const overdue = Math.min(7, Math.max(0, (t - due) / DAY));
         consider({ kind: 'review', sim: x, dur: reviewMin }, s * (0.9 + overdue * 0.08) * (1 + 0.35 * x.missed));
@@ -262,6 +300,17 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
         if ((day.count[x.subject] || 0) >= subjectCap(x.subject, t)) continue;
         const { s } = score(x.subject, t, day);
         consider({ kind: 'exam', sim: x, dur: learnMin }, s * (unlearnt ? 0.75 : left < 2 * DAY ? 2.1 : 1.3));
+      }
+    }
+    // flashcards: at most one session per subject and two in total per day
+    if (room >= cardMin * MIN && day.cards < 2) {
+      for (const pool of Object.values(cardPools)) {
+        if ((pool.perDay[day.key] || 0) >= 1) continue;
+        if ((day.count[pool.subject] || 0) >= subjectCap(pool.subject, t) + 1) continue;
+        const { total } = cardsFor(pool, t);
+        if (total < 5) continue;
+        const { s } = score(pool.subject, t, day);
+        consider({ kind: 'cards', sim: pool, dur: cardMin }, s * 0.85 * (1 + Math.min(total, 60) / 60));
       }
     }
     return best;
@@ -307,12 +356,23 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
       if (s.status === 'done' || s.status === 'planned') usedToday += s.end - s.start;
     }
 
+    // Split the free time at noon and 18:00 so the preferred part of the day is filled first.
+    const noon = atTime(day, '12:00');
+    const six = atTime(day, '18:00');
+    const period = (ms) => (ms < noon ? 'morning' : ms < six ? 'afternoon' : 'evening');
     const free = subtract([[atTime(day, S.dayStart), atTime(day, S.dayEnd)]], blocks)
+      .flatMap(([s, e]) => [[s, Math.min(e, noon)], [Math.max(s, noon), Math.min(e, six)], [Math.max(s, six), e]])
       .filter(([s, e]) => e - s >= minDur * MIN)
-      .sort((a, b) => a[0] - b[0]);
-    const cap = (classDay ? S.maxMinutesClassDay : S.maxMinutesFreeDay) ?? 180;
+      .sort((a, b) => {
+        const pa = S.preferredTime && S.preferredTime !== 'any' && period(a[0]) === S.preferredTime ? 0 : 1;
+        const pb = S.preferredTime && S.preferredTime !== 'any' && period(b[0]) === S.preferredTime ? 0 : 1;
+        return pa - pb || a[0] - b[0];
+      });
+    let cap = (classDay ? S.maxMinutesClassDay : S.maxMinutesFreeDay) ?? 180;
+    if (Number(S.lightDay) === wd) cap = Math.min(cap, S.lightDayMinutes ?? 60);
     let budget = cap * MIN - usedToday;
-    const dayCtx = { key: day, count: {}, lastSubject: null, lastUnit: null };
+    const dayCtx = { key: day, count: {}, lastSubject: null, lastUnit: null, reviewsInRow: 0, cards: 0 };
+    for (const pool of Object.values(cardPools)) dayCtx.cards += pool.perDay[day] || 0;
 
     for (const [fs, fe] of free) {
       let t = ceilTo(fs, 5);
@@ -325,7 +385,14 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
         const end = t + choice.dur * MIN;
         const x = choice.sim;
         let session;
-        if (choice.kind === 'exam') {
+        if (choice.kind === 'cards') {
+          const { total, fresh } = cardsFor(x, start);
+          x.perDay[day] = (x.perDay[day] || 0) + 1;
+          x.clearedUntil = addDays(day, 1);
+          x.introduced += fresh;
+          dayCtx.cards++;
+          session = { kind: 'cards', unitId: null, examId: null, subject: x.subject, title: 'Flashcards', cards: total };
+        } else if (choice.kind === 'exam') {
           x.perDay[day] = (x.perDay[day] || 0) + 1;
           x.count++;
           session = { kind: 'exam', unitId: null, examId: x.exam.id, subject: x.subject, title: `Exam prep · ${x.exam.title}` };
@@ -343,7 +410,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
           x.lastAt = end;
           session = { kind: 'review', unitId: x.unit.id, examId: null, subject: x.subject, title: x.unit.title, stage: x.stage };
         }
-        const key = `${session.kind}|${session.unitId ?? session.examId}|${start}`;
+        const key = `${session.kind}|${session.unitId ?? session.examId ?? session.subject}|${start}`;
         created.push({
           id: reuse.get(key) || Math.random().toString(36).slice(2, 10),
           ...session,
@@ -356,6 +423,7 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
         dayCtx.count[x.subject] = (dayCtx.count[x.subject] || 0) + 1;
         dayCtx.lastSubject = x.subject;
         dayCtx.lastUnit = session.unitId;
+        dayCtx.reviewsInRow = session.kind === 'review' ? dayCtx.reviewsInRow + 1 : 0;
         budget -= end - start;
         t = ceilTo(end + (S.breakMinutes || 0) * MIN, 5);
       }
@@ -363,6 +431,71 @@ export function plan({ now, settings, subjects, exams, busy, sessions, units, cl
   }
 
   return { sessions: [...kept, ...created].sort((a, b) => a.start - b.start), missed };
+}
+
+/**
+ * "Am I on track?" for every upcoming exam. Runs the same planner further ahead
+ * (until the last exam) on a copy of the data and checks, chapter by chapter,
+ * whether all the learning fits before each exam.
+ */
+export function forecast(input) {
+  const { now, exams, subjects } = input;
+  const upcoming = exams.filter((e) => e.date > now && subjects[e.subject]?.enabled !== false);
+  if (!upcoming.length) return {};
+  const base = coverage(input, upcoming, 0);
+  // For exams that don't fit, find the smallest daily increase that makes them fit.
+  let behind = upcoming.filter((e) => base[e.id].missing > 0);
+  for (const extra of [30, 60, 90, 120]) {
+    if (!behind.length) break;
+    const trial = coverage(input, behind, extra);
+    for (const e of behind) if (trial[e.id].missing === 0) base[e.id].extraMinutesPerDay = extra;
+    behind = behind.filter((e) => trial[e.id].missing > 0);
+  }
+  return base;
+}
+
+function coverage(input, upcoming, extra) {
+  const { now, units } = input;
+  const last = Math.max(...upcoming.map((e) => e.date));
+  const days = Math.min(150, Math.ceil((last - startOfDay(now)) / DAY) + 1);
+  const sessions = input.sessions.map((s) => ({ ...s }));
+  const S = input.settings;
+  const settings = {
+    ...S,
+    horizonDays: Math.max(days, S.horizonDays || 14),
+    maxMinutesClassDay: (S.maxMinutesClassDay ?? 120) + extra,
+    maxMinutesFreeDay: (S.maxMinutesFreeDay ?? 240) + extra,
+    maxPerSubjectPerDay: (S.maxPerSubjectPerDay || 2) + (extra ? 1 : 0),
+  };
+  const { sessions: planned } = plan({ ...input, sessions, settings });
+  const history = progressFromSessions(sessions.filter((s) => s.status !== 'planned'));
+  const out = {};
+  for (const e of upcoming) {
+    let required = 0;
+    let missing = 0;
+    let readyBy = null;
+    const uncovered = [];
+    for (const u of units.filter((x) => x.subject === e.subject)) {
+      const need = remainingLearn(u, history[u.id] || {});
+      if (!need) continue;
+      required += need;
+      const before = planned.filter((s) => s.unitId === u.id && s.kind === 'learn' && s.status === 'planned' && s.end <= e.date);
+      const lack = Math.max(0, need - before.length);
+      missing += lack;
+      if (lack) uncovered.push(u.id);
+      else readyBy = Math.max(readyBy ?? 0, ...before.slice(0, need).map((s) => s.end));
+    }
+    const lastMinute = missing === 0 && readyBy && e.date - readyBy < DAY;
+    out[e.id] = {
+      status: missing === 0 ? (lastMinute ? 'tight' : 'ok') : missing <= 2 ? 'tight' : 'behind',
+      required,
+      missing,
+      uncovered,
+      readyBy: missing === 0 ? readyBy : null,
+      extraMinutesPerDay: null, // filled in by forecast() when more time would fix it
+    };
+  }
+  return out;
 }
 
 /** Week totals, streak and completion rate for the sidebar. */

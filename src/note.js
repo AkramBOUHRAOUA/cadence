@@ -28,7 +28,7 @@ export function readTicks(settings) {
 
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (ms) => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const KIND = { learn: 'learn', review: 'review', exam: 'exam prep' };
+const KIND = { learn: 'learn', review: 'review', exam: 'exam prep', cards: 'flashcards' };
 
 export function writeNote(settings, { sessions, units, subjects, exams, now }) {
   const file = notePath(settings);
@@ -64,7 +64,7 @@ export function writeNote(settings, { sessions, units, subjects, exams, now }) {
     lines.push(`## ${day === today ? 'Today — ' : ''}${fmtDay.format(new Date(day))}`, '');
     for (const s of list) {
       const u = s.unitId ? byId[s.unitId] : null;
-      const link = u ? `[[${u.file.replace(/\.md$/, '')}|${u.name}]]` : s.title;
+      const link = u ? `[[${u.file.replace(/\.md$/, '')}|${u.name}]]` : s.kind === 'cards' ? `${s.cards || 0} cards due` : s.title;
       const box = s.status === 'done' ? 'x' : ' ';
       const missed = s.status === 'missed' ? ' ~~missed, rescheduled~~' : '';
       const part = s.kind === 'learn' && s.parts > 1 ? ` (${s.part}/${s.parts})` : '';

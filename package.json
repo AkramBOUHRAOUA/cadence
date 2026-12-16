@@ -1,6 +1,6 @@
 {
   "name": "cadence",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "A desktop study planner that reads your university timetable (iCal) and your Obsidian course notes, then plans and re-plans your revision on its own.",
   "main": "electron/main.js",
   "desktopName": "cadence.desktop",
@@ -12,7 +12,8 @@
     "test": "node --test test/",
     "dist": "electron-builder --linux deb AppImage",
     "pack": "electron-builder --linux dir",
-    "dist:win": "electron-builder --win nsis"
+    "dist:win": "electron-builder --win nsis",
+    "dist:mac": "electron-builder --mac dmg"
   },
   "engines": {
     "node": ">=20"
@@ -72,6 +73,16 @@
       "createStartMenuShortcut": true,
       "shortcutName": "Cadence",
       "artifactName": "Cadence-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.education",
+      "icon": "build/icon.png"
+    },
+    "dmg": {
+      "artifactName": "Cadence-${version}-${arch}.dmg"
     }
   }
 }

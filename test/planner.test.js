@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { plan, subtract, describeUnits } from '../src/planner.js';
+import { plan, subtract, describeUnits, forecast } from '../src/planner.js';
 
 const H = 3600000;
 const settings = {
@@ -91,4 +91,69 @@ test('the plan is stable when nothing changes', () => {
   const a = plan({ ...base, sessions: [], units }).sessions;
   const b = plan({ ...base, sessions: a.map((s) => ({ ...s })), units }).sessions;
   assert.deepEqual(a.map((s) => [s.id, s.start, s.unitId]), b.map((s) => [s.id, s.start, s.unitId]));
+});
+
+test('flashcards due in a note get their own short session', () => {
+  const day = new Date(2026, 11, 14).getTime();
+  const cards = { due: Array.from({ length: 12 }, () => day + 2 * 86400000), newCount: 0 };
+  const units = [unit('algo', 1, { cards }), unit('bdd', 1)];
+  const { sessions } = plan({ ...base, settings: { ...settings, flashcardMinutes: 20 }, sessions: [], units });
+  const c = sessions.filter((s) => s.kind === 'cards');
+  assert.equal(c.length, 1, 'one session for the due cards');
+  assert.ok(c[0].start >= day + 2 * 86400000, 'not before the cards are due');
+  assert.equal(c[0].cards, 12);
+  assert.equal(c[0].end - c[0].start, 20 * 60000);
+  const off = plan({ ...base, settings: { ...settings, flashcards: false }, sessions: [], units }).sessions;
+  assert.equal(off.filter((s) => s.kind === 'cards').length, 0);
+});
+
+test('study preferences: light day, preferred time, reviews in a row', () => {
+  const units = [unit('algo', 1), unit('algo', 2), unit('bdd', 1), unit('bdd', 2)];
+  const light = plan({ ...base, settings: { ...settings, lightDay: 2, lightDayMinutes: 60 }, sessions: [], units }).sessions;
+  const tuesday = light.filter((s) => new Date(s.start).getDay() === 2 && new Date(s.start).getDate() === 15);
+  assert.ok(tuesday.reduce((a, s) => a + (s.end - s.start), 0) <= 60 * 60000, 'light day cap');
+
+  const evening = plan({ ...base, settings: { ...settings, preferredTime: 'evening', maxMinutesFreeDay: 110 }, sessions: [], units }).sessions;
+  const monday = evening.filter((s) => new Date(s.start).getDate() === 14);
+  assert.ok(monday.length && monday.every((s) => new Date(s.start).getHours() >= 18), 'evening first');
+
+  const done = (u, i) => ({ id: `d${i}`, kind: 'learn', unitId: u.id, subject: u.subject, status: 'done', start: now - 3 * 86400000 + i * H, end: now - 3 * 86400000 + i * H + 50 * 60000 });
+  const learnt = Array.from({ length: 6 }, (_, i) => unit(i % 2 ? 'algo' : 'bdd', i + 1, { learnTotal: 1 }));
+  const history = learnt.map(done);
+  const { sessions } = plan({ ...base, settings: { ...settings, maxReviewsInRow: 2 }, sessions: history, units: learnt });
+  let row = 0;
+  let day = null;
+  for (const s of sessions.filter((x) => x.status === 'planned')) {
+    if (new Date(s.start).getDate() !== day) { day = new Date(s.start).getDate(); row = 0; }
+    row = s.kind === 'review' ? row + 1 : 0;
+    assert.ok(row <= 2, 'at most 2 reviews in a row');
+  }
+});
+
+test('forecast says when an exam cannot be covered and what would fix it', () => {
+  const day = new Date(2026, 11, 14).getTime();
+  const units = Array.from({ length: 8 }, (_, i) => unit('algo', i + 1, { learnTotal: 2 }));
+  const exams = [{ id: 'e1', subject: 'algo', title: 'Algo exam', date: day + 4 * 86400000 + 9 * H }];
+  const tight = { ...settings, maxMinutesFreeDay: 100, maxPerSubjectPerDay: 2 };
+  const f = forecast({ ...base, settings: tight, exams, sessions: [], units });
+  assert.equal(f.e1.required, 16);
+  assert.equal(f.e1.status, 'behind');
+  assert.ok(f.e1.missing > 0);
+  const easy = forecast({ ...base, exams, sessions: [], units: units.slice(0, 2) });
+  assert.equal(easy.e1.status, 'ok');
+  assert.ok(easy.e1.readyBy < exams[0].date);
+});
+
+test('a subject with a lot left to learn before its exam is not crowded out by reviews', () => {
+  const day = new Date(2026, 11, 14).getTime();
+  const known = Array.from({ length: 6 }, (_, i) => unit('algo', i + 1, { learnTotal: 1 }));
+  const history = known.map((u, i) => ({ id: `h${i}`, kind: 'learn', unitId: u.id, subject: 'algo', status: 'done', start: now - 2 * 86400000 + i * H, end: now - 2 * 86400000 + i * H + 50 * 60000 }));
+  const todo = Array.from({ length: 6 }, (_, i) => unit('bdd', i + 1, { learnTotal: 2 }));
+  const exams = [
+    { id: 'a', subject: 'algo', title: 'Algo', date: day + 6 * 86400000 + 9 * H },
+    { id: 'b', subject: 'bdd', title: 'BDD', date: day + 7 * 86400000 + 9 * H },
+  ];
+  const { sessions } = plan({ ...base, settings: { ...settings, maxMinutesFreeDay: 150 }, exams, sessions: history, units: [...known, ...todo] });
+  const bddLearn = sessions.filter((s) => s.subject === 'bdd' && s.kind === 'learn' && s.end <= exams[1].date).length;
+  assert.equal(bddLearn, 12, 'all 12 BDD learn sessions fit before its exam');
 });

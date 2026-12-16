@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { checkForUpdate, getUpdate, installUpdate } from './updater.js';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const PUBLIC = path.join(ROOT, 'public');
@@ -85,6 +86,11 @@ function savedBounds() {
   }
 }
 
+const BACKGROUNDS = { dracula: '#1b1c25', light: '#f6f7f9', dark: '#0f1115' };
+function themeBackground() {
+  try { return BACKGROUNDS[settings().theme] || BACKGROUNDS.dracula; } catch { return BACKGROUNDS.dracula; }
+}
+
 function createWindow() {
   const b = savedBounds();
   win = new BrowserWindow({
@@ -93,7 +99,7 @@ function createWindow() {
     minHeight: 640,
     title: 'Cadence',
     icon: path.join(ASSETS, 'icon.png'),
-    backgroundColor: '#1b1c25',
+    backgroundColor: themeBackground(),
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -166,7 +172,28 @@ function quit() {
 
 // ------------------------------------------------------------------ tray
 
-const KIND = { learn: 'Learn', review: 'Review', exam: 'Exam prep' };
+// Tray and notification text, in the interface language.
+const TEXT = {
+  en: {
+    kind: { learn: 'Learn', review: 'Review', exam: 'Exam prep', cards: 'Flashcards' },
+    now: 'Now', next: 'Next', nothing: 'Nothing planned', open: 'Open Cadence', markDone: 'Mark current session done',
+    doneToday: 'Done for today', replan: 'Replan now', quit: 'Quit Cadence', nextAt: 'next at', focus: 'Focus: {n} min left',
+    inMin: '{kind} in {n} min', finished: 'Finished? {subject}', finishedBody: 'Mark “{title}” as done, or Cadence moves it to a later slot.',
+    update: 'Cadence {v} is available', updateBody: 'Open Settings to install it.', cards: '{n} cards', pick: 'Choose your Obsidian vault',
+  },
+  fr: {
+    kind: { learn: 'Apprendre', review: 'Révision', exam: 'Prépa examen', cards: 'Flashcards' },
+    now: 'En cours', next: 'Ensuite', nothing: 'Rien de prévu', open: 'Ouvrir Cadence', markDone: 'Marquer la séance en cours comme faite',
+    doneToday: "Fini pour aujourd'hui", replan: 'Replanifier', quit: 'Quitter Cadence', nextAt: 'prochaine à', focus: 'Minuteur : {n} min restantes',
+    inMin: '{kind} dans {n} min', finished: 'Terminé ? {subject}', finishedBody: 'Marquez « {title} » comme fait, sinon Cadence la reporte.',
+    update: 'Cadence {v} est disponible', updateBody: 'Ouvrez les Réglages pour l’installer.', cards: '{n} cartes', pick: 'Choisissez votre coffre Obsidian',
+  },
+};
+const tx = (key, vars = {}) => {
+  const lang = (() => { try { return settings().language === 'fr' ? 'fr' : 'en'; } catch { return 'en'; } })();
+  return String(TEXT[lang][key]).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+};
+const kindLabel = (k) => { try { return TEXT[settings().language === 'fr' ? 'fr' : 'en'].kind[k] || k; } catch { return k; } };
 const hhmm = (ms) => new Date(ms).toTimeString().slice(0, 5);
 
 function shortSubject(key) {
@@ -180,7 +207,8 @@ function shortTitle(t) {
 }
 
 function describe(s) {
-  return `${KIND[s.kind]} · ${shortSubject(s.subject)} — ${shortTitle(s.title)}`;
+  const what = s.kind === 'cards' ? tx('cards', { n: s.cards || 0 }) : shortTitle(s.title);
+  return `${kindLabel(s.kind)} · ${shortSubject(s.subject)} — ${what}`;
 }
 
 function currentAndNext() {
@@ -195,22 +223,28 @@ function currentAndNext() {
 function updateTray() {
   if (!tray) return;
   const { current, next } = currentAndNext();
-  const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? '' : `${new Date(ms).toLocaleDateString('en-GB', { weekday: 'short' })} `);
+  const locale = settings().language === 'fr' ? 'fr-FR' : 'en-GB';
+  const day = (ms) => (new Date(ms).toDateString() === new Date().toDateString() ? '' : `${new Date(ms).toLocaleDateString(locale, { weekday: 'short' })} `);
+  const focus = core.getState().focus;
   const items = [];
-  if (current) items.push({ label: `Now: ${describe(current)}`, enabled: false });
-  if (next) items.push({ label: `Next ${day(next.start)}${hhmm(next.start)}: ${describe(next)}`, enabled: false });
-  if (!current && !next) items.push({ label: 'Nothing planned', enabled: false });
-  items.push({ type: 'separator' });
-  items.push({ label: 'Open Cadence', click: showWindow });
-  if (current) {
-    items.push({ label: 'Mark current session done', click: () => core.handle('POST', new URL(`app://cadence/api/sessions/${current.id}`), { status: 'done' }) });
+  if (focus) {
+    const left = Math.max(0, Math.round((focus.minutes * MIN - focus.elapsed - (focus.runningSince ? Date.now() - focus.runningSince : 0)) / MIN));
+    items.push({ label: tx('focus', { n: left }), enabled: false });
   }
-  items.push({ label: 'Done for today', click: () => core.handle('POST', new URL('app://cadence/api/pause'), {}) });
-  items.push({ label: 'Replan now', click: () => core.handle('POST', new URL('app://cadence/api/replan'), {}) });
+  if (current) items.push({ label: `${tx('now')}: ${describe(current)}`, enabled: false });
+  if (next) items.push({ label: `${tx('next')} ${day(next.start)}${hhmm(next.start)}: ${describe(next)}`, enabled: false });
+  if (!current && !next) items.push({ label: tx('nothing'), enabled: false });
   items.push({ type: 'separator' });
-  items.push({ label: 'Quit Cadence', click: quit });
+  items.push({ label: tx('open'), click: showWindow });
+  if (current) {
+    items.push({ label: tx('markDone'), click: () => core.handle('POST', new URL(`app://cadence/api/sessions/${current.id}`), { status: 'done' }) });
+  }
+  items.push({ label: tx('doneToday'), click: () => core.handle('POST', new URL('app://cadence/api/pause'), {}) });
+  items.push({ label: tx('replan'), click: () => core.handle('POST', new URL('app://cadence/api/replan'), {}) });
+  items.push({ type: 'separator' });
+  items.push({ label: tx('quit'), click: quit });
   tray.setContextMenu(Menu.buildFromTemplate(items));
-  tray.setToolTip(next ? `Cadence · next at ${hhmm(next.start)}` : 'Cadence');
+  tray.setToolTip(next ? `Cadence · ${tx('nextAt')} ${hhmm(next.start)}` : 'Cadence');
 }
 
 function createTray() {
@@ -234,18 +268,20 @@ function checkNotifications() {
   const lead = Number(settings().notifyMinutes) || 0;
   if (lead <= 0) return;
   const now = Date.now();
+  const focusId = core.getState().focus?.sessionId;
   for (const s of core.getState().sessions) {
-    if (s.status !== 'planned') continue;
+    if (s.status !== 'planned' || s.id === focusId) continue;
     const startKey = `start:${s.id}:${s.start}`;
     if (s.start > now && s.start - now <= lead * MIN && !notified.has(startKey)) {
       notified.add(startKey);
       const mins = Math.max(1, Math.round((s.start - now) / MIN));
-      notify(`${KIND[s.kind]} in ${mins} min · ${shortSubject(s.subject)}`, `${shortTitle(s.title)}\n${hhmm(s.start)} – ${hhmm(s.end)}`, s.id);
+      const what = s.kind === 'cards' ? tx('cards', { n: s.cards || 0 }) : shortTitle(s.title);
+      notify(`${tx('inMin', { kind: kindLabel(s.kind), n: mins })} · ${shortSubject(s.subject)}`, `${what}\n${hhmm(s.start)} – ${hhmm(s.end)}`, s.id);
     }
     const endKey = `end:${s.id}:${s.end}`;
     if (s.end <= now + MIN && s.end > now - 5 * MIN && !notified.has(endKey)) {
       notified.add(endKey);
-      notify(`Finished? ${shortSubject(s.subject)}`, `Mark “${shortTitle(s.title)}” as done, or Cadence moves it to a later slot.`, s.id);
+      notify(tx('finished', { subject: shortSubject(s.subject) }), tx('finishedBody', { title: s.kind === 'cards' ? kindLabel('cards') : shortTitle(s.title) }), s.id);
     }
   }
 }
@@ -285,10 +321,32 @@ app.on('window-all-closed', () => {
 });
 
 ipcMain.handle('cadence:pick-folder', async () => {
-  const r = await dialog.showOpenDialog(win, { title: 'Choose your Obsidian vault', properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win, { title: tx('pick'), properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('cadence:version', () => app.getVersion());
+ipcMain.handle('cadence:set-theme', () => { win?.setBackgroundColor(themeBackground()); });
+ipcMain.handle('cadence:update-get', () => getUpdate());
+ipcMain.handle('cadence:update-check', () => runUpdateCheck(true));
+ipcMain.handle('cadence:update-install', () => installUpdate(quit));
+
+// ------------------------------------------------------------------ updates
+
+let announced = null;
+async function runUpdateCheck(manual = false) {
+  if (!manual && (!app.isPackaged || !settings().checkUpdates)) return getUpdate();
+  const u = await checkForUpdate();
+  win?.webContents.send('cadence:update', u);
+  if (u.available && announced !== u.version && !manual) {
+    announced = u.version;
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: tx('update', { v: u.version }), body: tx('updateBody'), icon: path.join(ASSETS, 'icon.png') });
+      n.on('click', showWindow);
+      n.show();
+    }
+  }
+  return u;
+}
 
 app.whenReady().then(async () => {
   core = await import(pathToFileURL(path.join(ROOT, 'src', 'core.js')).href);
@@ -304,4 +362,6 @@ app.whenReady().then(async () => {
   syncAutostart();
   checkNotifications();
   setInterval(() => { checkNotifications(); updateTray(); }, 20000);
+  setTimeout(() => runUpdateCheck(), 15000);
+  setInterval(() => runUpdateCheck(), 6 * 3600000);
 });

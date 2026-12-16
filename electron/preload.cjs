@@ -7,4 +7,11 @@ contextBridge.exposeInMainWorld('cadence', {
   onOpenSession: (fn) => ipcRenderer.on('cadence:open-session', (_e, id) => fn(id)),
   pickFolder: () => ipcRenderer.invoke('cadence:pick-folder'),
   version: () => ipcRenderer.invoke('cadence:version'),
+  setTheme: () => ipcRenderer.invoke('cadence:set-theme'),
+  update: {
+    get: () => ipcRenderer.invoke('cadence:update-get'),
+    check: () => ipcRenderer.invoke('cadence:update-check'),
+    install: () => ipcRenderer.invoke('cadence:update-install'),
+    onChange: (fn) => ipcRenderer.on('cadence:update', (_e, u) => fn(u)),
+  },
 });

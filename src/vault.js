@@ -58,6 +58,8 @@ export function parseNote(text, checklistHeading = 'Je sais faire') {
   let checklistLevel = 0;
   let inCode = false;
   let flashcards = 0;
+  let reviewed = 0;
+  const cardDue = [];
   for (let i = bodyLine; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*(```|~~~)/.test(line)) { inCode = !inCode; continue; }
@@ -76,9 +78,15 @@ export function parseNote(text, checklistHeading = 'Je sais faire') {
       if (m) checklist.push({ line: i, text: m[4].trim(), checked: m[2] !== ' ' });
     }
     if (line.includes('::') && !line.trim().startsWith('>')) flashcards++;
+    else if (/^\s*\?{1,2}\s*$/.test(line)) flashcards++; // multi-line card separator
+    // Spaced Repetition plugin schedule: <!--SR:!2026-12-20,3,250!2026-12-24,6,270-->
+    for (const sr of line.matchAll(/<!--SR:([^>]*)-->/g)) {
+      reviewed++;
+      for (const m of sr[1].matchAll(/!(\d{4})-(\d{2})-(\d{2}),/g)) cardDue.push(new Date(+m[1], +m[2] - 1, +m[3]).getTime());
+    }
   }
   const words = text.slice(bodyStart).split(/\s+/).filter(Boolean).length;
-  return { data, title, checklist, words, flashcards };
+  return { data, title, checklist, words, flashcards, cards: { due: cardDue.sort((a, b) => a - b), newCount: Math.max(0, flashcards - reviewed) } };
 }
 
 export function learnSessionsFor(words) {
@@ -109,6 +117,7 @@ function readNote(root, rel, settings) {
     mastery: total ? checked / total : null,
     words: note.words,
     flashcards: note.flashcards,
+    cards: note.cards,
     learnTotal: learnSessionsFor(note.words),
     mtime: stat.mtimeMs,
   };

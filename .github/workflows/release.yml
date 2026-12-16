@@ -1,7 +1,7 @@
 name: Build and release
 
 # Runs the tests on every push. When a version tag (v1.2.0, ...) is pushed,
-# it also builds the Linux and Windows installers and attaches them to the
+# it also builds the Linux, Windows and macOS installers and attaches them to the
 # GitHub release for that tag.
 on:
   push:
@@ -16,13 +16,13 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: npm test
@@ -41,16 +41,19 @@ jobs:
           - os: windows-latest
             command: npx electron-builder --win nsis --publish never
             files: dist/*.exe
+          - os: macos-latest
+            command: npx electron-builder --mac dmg --arm64 --x64 --publish never
+            files: dist/*.dmg
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - run: npm ci
       - run: ${{ matrix.command }}
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: ${{ matrix.files }}
           fail_on_unmatched_files: true

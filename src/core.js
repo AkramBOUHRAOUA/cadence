@@ -5,7 +5,7 @@ import path from 'node:path';
 import { loadState, saveState, DEFAULT_SETTINGS, PALETTE, newId } from './store.js';
 import { scanVault, vaultSignature, setChecklistItem, expandHome } from './vault.js';
 import { getTimetable, refreshTimetable, saveUpload, removeUpload, matchSubjects } from './timetable.js';
-import { plan, describeUnits, computeStats, startOfDay, addDays } from './planner.js';
+import { plan, describeUnits, computeStats, forecast, startOfDay, addDays } from './planner.js';
 import { readTicks, writeNote } from './note.js';
 
 const DAY = 86400000;
@@ -16,6 +16,10 @@ let timetable = getTimetable();
 let rev = 0;
 let lastPlanDay = 0;
 let refreshing = null;
+let outlook = {};
+state.ignoredEvents ??= [];
+state.dismissedExamEvents ??= [];
+state.focus ??= null;
 const listeners = new Set();
 
 // ---------------------------------------------------------------- helpers
@@ -73,7 +77,17 @@ function replan(reason) {
     classes: classes().filter((c) => !c.ignored),
   });
   state.sessions = result.sessions.filter((s) => s.end > now - 120 * DAY);
+  if (state.focus && !state.sessions.some((s) => s.id === state.focus.sessionId && (s.status === 'planned' || s.status === 'missed'))) state.focus = null;
   lastPlanDay = startOfDay(now);
+  try {
+    outlook = forecast({
+      now, settings: state.settings, subjects: state.subjects, exams: state.exams, busy: state.busy,
+      sessions: state.sessions, units: vault.units, classes: classes().filter((c) => !c.ignored),
+    });
+  } catch (err) {
+    console.warn(`[forecast] ${err.message}`);
+    outlook = {};
+  }
   saveState(state);
   try {
     writeNote(state.settings, { sessions: state.sessions, units: vault.units, subjects: state.subjects, exams: state.exams, now });
@@ -102,6 +116,16 @@ async function refresh(force = false) {
   return refreshing;
 }
 
+// Timetable events that look like exams and are not in the exam list yet.
+const EXAM_RE = /(^|[^a-zà-ÿ])(exam(en)?|partiel|épreuve|epreuve|rattrapage|contr[ôo]le (terminal|final|continu))([^a-zà-ÿ]|$)/i;
+function examSuggestions(events, now) {
+  const dismissed = new Set(state.dismissedExamEvents);
+  return events
+    .filter((e) => e.subject && !e.allDay && e.start > now && EXAM_RE.test(e.title) && !dismissed.has(`${e.uid}|${e.start}`))
+    .filter((e) => !state.exams.some((x) => x.subject === e.subject && Math.abs(x.date - e.start) < 3 * 3600000))
+    .map((e) => ({ id: `${e.uid}|${e.start}`, subject: e.subject, title: e.title, date: e.start }));
+}
+
 function payload() {
   const now = Date.now();
   const from = now - 70 * DAY;
@@ -123,6 +147,9 @@ function payload() {
       uploaded: timetable.uploaded,
       events: classes().filter((e) => e.end > from && e.start < to),
     },
+    examSuggestions: examSuggestions(classes(), now),
+    forecast: outlook,
+    focus: state.focus,
     stats: computeStats(state.sessions, now),
     refreshing: !!refreshing,
   };
@@ -137,7 +164,7 @@ function cleanSettings(input) {
       if (Array.isArray(v)) out[k] = k === 'studyDays' ? v.map(Number).filter((d) => d >= 0 && d <= 6) : v.map((x) => String(x).trim()).filter(Boolean);
     } else if (typeof def === 'number') {
       const n = Number(v);
-      if (Number.isFinite(n) && n >= 0) out[k] = n;
+      if (Number.isFinite(n) && (n >= 0 || (k === 'lightDay' && n >= -1))) out[k] = n;
     } else if (typeof def === 'boolean') {
       out[k] = !!v;
     } else if (typeof v === 'string') {
@@ -148,6 +175,9 @@ function cleanSettings(input) {
     if (k in out && out[k] && !/^\d{1,2}:\d{2}$/.test(out[k])) delete out[k];
   }
   for (const k of ['sessionMinutes', 'reviewMinutes']) if (k in out && out[k] < 10) out[k] = 10;
+  const ENUMS = { theme: ['dracula', 'light', 'dark'], language: ['en', 'fr'], preferredTime: ['any', 'morning', 'afternoon', 'evening'] };
+  for (const [k, allowed] of Object.entries(ENUMS)) if (k in out && !allowed.includes(out[k])) delete out[k];
+  if ('lightDay' in out && out.lightDay > 6) delete out.lightDay;
   return out;
 }
 
@@ -168,6 +198,57 @@ route('POST', '/api/sessions/([a-z0-9]+)', (body, [id]) => {
   else if (body.status === 'planned') s.status = s.end <= now ? 'missed' : 'planned';
   if (typeof body.pinned === 'boolean') s.pinned = body.pinned;
   replan(`session ${body.status ?? (body.pinned ? 'pinned' : 'unpinned')}`);
+  return payload();
+});
+
+// Drag and drop: move (and/or resize) a session. A moved session is pinned so
+// the planner keeps it where it was put.
+route('POST', '/api/sessions/([a-z0-9]+)/move', (body, [id]) => {
+  const s = state.sessions.find((x) => x.id === id);
+  if (!s) throw httpError(404, 'Session not found');
+  if (s.status !== 'planned') throw httpError(400, 'Only planned sessions can be moved');
+  const start = Number(body.start);
+  const end = Number(body.end ?? start + (s.end - s.start));
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end - start < 10 * 60000 || end - start > 6 * 3600000) throw httpError(400, 'Invalid time');
+  if (start < Date.now() - 5 * 60000) throw httpError(400, 'Pick a time in the future');
+  s.start = start;
+  s.end = end;
+  s.pinned = true;
+  replan('session moved');
+  return payload();
+});
+
+// Focus timer. The timer itself runs in the window; the state lives here so it
+// survives a restart and the tray can show it.
+route('POST', '/api/focus', (body) => {
+  const now = Date.now();
+  const f = state.focus;
+  if (body.action === 'start') {
+    const s = state.sessions.find((x) => x.id === body.sessionId);
+    if (!s) throw httpError(404, 'Session not found');
+    if (s.status !== 'planned' && s.status !== 'missed') throw httpError(400, 'This session is already closed');
+    state.focus = { sessionId: s.id, startedAt: now, runningSince: now, elapsed: 0, minutes: Math.round((s.end - s.start) / 60000) };
+  } else if (!f) {
+    throw httpError(400, 'No focus session running');
+  } else if (body.action === 'pause' && f.runningSince) {
+    f.elapsed += now - f.runningSince;
+    f.runningSince = null;
+  } else if (body.action === 'resume' && !f.runningSince) {
+    f.runningSince = now;
+  } else if (body.action === 'finish' || body.action === 'cancel') {
+    const spent = f.elapsed + (f.runningSince ? now - f.runningSince : 0);
+    const s = state.sessions.find((x) => x.id === f.sessionId);
+    state.focus = null;
+    if (s && body.action === 'finish') {
+      s.status = 'done';
+      s.actualMinutes = Math.max(1, Math.round(spent / 60000));
+    }
+    replan(body.action === 'finish' ? 'focus finished' : 'focus cancelled');
+    return payload();
+  }
+  saveState(state);
+  rev++;
+  for (const fn of listeners) { try { fn({ rev, reason: 'focus' }); } catch (err) { console.warn(err); } }
   return payload();
 });
 
@@ -253,6 +334,22 @@ route('POST', '/api/events/ignore', (body) => {
   const known = new Set(timetable.events.map((e) => `${e.uid}|${e.start}`));
   state.ignoredEvents = [...set].filter((x) => known.has(x));
   replan(body.ignored ? 'event ignored' : 'event counted again');
+  return payload();
+});
+
+route('POST', '/api/exams/suggestions', (body) => {
+  const sug = examSuggestions(classes(), Date.now()).find((x) => x.id === body.id);
+  if (!sug) throw httpError(404, 'Suggestion not found');
+  if (body.accept) {
+    const name = state.subjects[sug.subject]?.name || sug.subject;
+    state.exams.push({ id: newId(), subject: sug.subject, title: `${name} exam`, date: sug.date });
+    replan('exam added from the timetable');
+  } else {
+    state.dismissedExamEvents.push(sug.id);
+    saveState(state);
+    rev++;
+    for (const fn of listeners) { try { fn({ rev, reason: 'suggestion dismissed' }); } catch (err) { console.warn(err); } }
+  }
   return payload();
 });
 
