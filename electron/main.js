@@ -13,6 +13,8 @@ const ASSETS = path.join(ROOT, 'electron', 'assets');
 const MIN = 60000;
 
 app.setName('Cadence');
+// Windows only shows notifications (and groups the taskbar icon) for an app with an id.
+if (process.platform === 'win32') app.setAppUserModelId('io.github.akrambouhraoua.cadence');
 const DATA_DIR = path.join(app.getPath('userData'), 'data');
 process.env.CADENCE_DATA ??= DATA_DIR;
 migrateDevData();
@@ -251,7 +253,15 @@ function checkNotifications() {
 // ------------------------------------------------------------------ start at login
 
 function syncAutostart() {
-  if (!app.isPackaged || process.platform !== 'linux') return;
+  if (!app.isPackaged) return;
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    const want = !!settings().launchAtLogin;
+    if (app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin !== want) {
+      app.setLoginItemSettings({ openAtLogin: want, args: ['--hidden'] });
+    }
+    return;
+  }
+  if (process.platform !== 'linux') return;
   const dir = path.join(os.homedir(), '.config', 'autostart');
   const file = path.join(dir, 'cadence.desktop');
   if (settings().launchAtLogin) {

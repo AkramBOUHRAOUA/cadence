@@ -1,6 +1,6 @@
 # Cadence
 
-Cadence is a desktop study planner. You give it your class timetable (an iCal link) and an Obsidian vault with your course notes, and it fills the gaps in your week with study sessions. If you skip a session, it doesn't just sit there marked as late. It gets moved to the next free slot that works.
+Cadence is a desktop study planner for Linux and Windows. You give it your class timetable (an iCal link) and an Obsidian vault with your course notes, and it fills the gaps in your week with study sessions. If you skip a session, it doesn't just sit there marked as late. It gets moved to the next free slot that works.
 
 I wanted something that knows when I'm in class, knows which chapters I still haven't gone through, and stops me from leaving everything until the week before the exams. Calendar apps don't know anything about your notes, and to-do apps don't know when you're free, so I wrote this.
 
@@ -28,13 +28,17 @@ There's also a `Planning.md` note written into your vault (in `_planner/`) with 
 
 ## Install
 
-Grab the `.deb` (Debian, Ubuntu) or the AppImage from the [releases page](https://github.com/AkramBOUHRAOUA/cadence/releases).
+Everything is on the [releases page](https://github.com/AkramBOUHRAOUA/cadence/releases).
+
+On Windows, download `Cadence-Setup-x.y.z.exe` and run it. It installs for your user only (no admin needed) and adds Cadence to the Start menu and the desktop. The installer isn't signed, so the first time Windows shows a "Windows protected your PC" screen: click "More info", then "Run anyway".
+
+On Debian or Ubuntu, download the `.deb` and install it:
 
 ```bash
-sudo apt install ./cadence_1.1.0_amd64.deb
+sudo apt install ./cadence_1.2.0_amd64.deb
 ```
 
-Then open Cadence from your app menu. The AppImage needs `libfuse2` on recent Ubuntu versions.
+Then open Cadence from your app menu. There's also an AppImage for other distributions, which needs `libfuse2` on recent Ubuntu versions.
 
 To run it from source you need Node.js 20 or newer:
 
@@ -44,6 +48,7 @@ cd cadence
 npm install
 npm start           # on Ubuntu 24.04 from source: npm start -- --no-sandbox
 npm run dist        # builds the .deb and the AppImage into dist/
+npm run dist:win    # builds the Windows installer (run it on Windows)
 npm run web         # same app in a browser at http://localhost:4747, handy for development
 ```
 
@@ -107,9 +112,9 @@ server.js              web mode (npm run web)
 public/                the interface, plain JavaScript and CSS
 ```
 
-The planner, the iCal parser and the note reader have tests: `npm test`.
+The planner, the iCal parser and the note reader have tests: `npm test`. They run on Linux and Windows on every push, and pushing a version tag builds both installers and attaches them to the release (see `.github/workflows/release.yml`).
 
-The desktop app talks to the core through a private `app://` scheme, so it doesn't open any network port. Your data stays in `~/.config/Cadence/data`. The only thing it downloads is your calendar.
+The desktop app talks to the core through a private `app://` scheme, so it doesn't open any network port. Your data stays in `~/.config/Cadence/data` on Linux and `%APPDATA%\Cadence\data` on Windows. The only thing it downloads is your calendar.
 
 ## License
 

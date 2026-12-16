@@ -62,7 +62,7 @@ export function saveState(state) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const tmp = `${STATE_FILE}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
-  fs.renameSync(tmp, STATE_FILE);
+  replaceFile(tmp, STATE_FILE);
 }
 
 export function readJSON(file, fallback) {
@@ -77,7 +77,19 @@ export function writeJSON(file, data) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(data));
-  fs.renameSync(tmp, file);
+  replaceFile(tmp, file);
+}
+
+// On Windows a rename over a file that an antivirus or backup tool has open
+// can fail with EPERM/EBUSY: fall back to copying.
+function replaceFile(tmp, file) {
+  try {
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) throw err;
+    fs.copyFileSync(tmp, file);
+    fs.rmSync(tmp, { force: true });
+  }
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10);

@@ -1,6 +1,6 @@
 {
   "name": "cadence",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "A desktop study planner that reads your university timetable (iCal) and your Obsidian course notes, then plans and re-plans your revision on its own.",
   "main": "electron/main.js",
   "desktopName": "cadence.desktop",
@@ -11,7 +11,8 @@
     "web": "node server.js",
     "test": "node --test test/",
     "dist": "electron-builder --linux deb AppImage",
-    "pack": "electron-builder --linux dir"
+    "pack": "electron-builder --linux dir",
+    "dist:win": "electron-builder --win nsis"
   },
   "engines": {
     "node": ">=20"
@@ -57,6 +58,20 @@
       "synopsis": "Self-scheduling study planner for your timetable and Obsidian notes",
       "maintainer": "Akram Bouhraoua <134709592+AkramBOUHRAOUA@users.noreply.github.com>",
       "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cadence",
+      "artifactName": "Cadence-Setup-${version}.${ext}"
     }
   }
 }

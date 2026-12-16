@@ -47,6 +47,7 @@ function parseFrontmatter(text) {
 const CHECK_RE = /^(\s*[-*+]\s+\[)([ xX])(\]\s+)(.*)$/;
 
 export function parseNote(text, checklistHeading = 'Je sais faire') {
+  text = text.replace(/\r\n/g, '\n'); // notes saved on Windows
   const { data, bodyStart } = parseFrontmatter(text);
   const lines = text.split('\n');
   const bodyLine = text.slice(0, bodyStart).split('\n').length - 1;

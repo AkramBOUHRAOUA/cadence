@@ -36,6 +36,13 @@ test('parses frontmatter, title, checklist and flashcards', () => {
   assert.equal(n.flashcards, 1);
 });
 
+test('reads notes saved with Windows line endings', () => {
+  const n = parseNote(NOTE.replace(/\n/g, '\r\n'));
+  assert.equal(n.title, 'Cours 1 – Tris');
+  assert.equal(n.checklist.length, 2);
+  assert.equal(n.checklist[1].checked, true);
+});
+
 test('scans a vault and writes a tick back to the note', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-vault-'));
   fs.mkdirSync(path.join(root, 'algo', 'resumes'), { recursive: true });
