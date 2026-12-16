@@ -1,6 +1,6 @@
 {
   "name": "cadence",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "A desktop study planner that reads your university timetable (iCal) and your Obsidian course notes, then plans and re-plans your revision on its own.",
   "main": "electron/main.js",
   "desktopName": "cadence.desktop",
@@ -79,7 +79,10 @@
         "dmg"
       ],
       "category": "public.app-category.education",
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "dmg": {
       "artifactName": "Cadence-${version}-${arch}.dmg"

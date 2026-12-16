@@ -53,12 +53,18 @@ On Windows, download `Cadence-Setup-x.y.z.exe` and run it. It installs for your 
 On Debian or Ubuntu, download the `.deb` and install it:
 
 ```bash
-sudo apt install ./cadence_1.3.0_amd64.deb
+sudo apt install ./cadence_1.3.1_amd64.deb
 ```
 
 Then open Cadence from your app menu. There's also an AppImage for other distributions, which needs `libfuse2` on recent Ubuntu versions.
 
-On a Mac, download the `.dmg` for your processor (`arm64` for Apple Silicon, `x64` for Intel) and drag Cadence to Applications. It isn't signed either, so the first time, right-click the app, choose Open, and confirm.
+On a Mac, download the `.dmg` for your processor (`arm64` for Apple Silicon, `x64` for Intel) and drag Cadence to Applications. I don't pay for an Apple developer account, so the app isn't notarized and macOS will refuse to open it the first time. On macOS 15 and later, try to open it once, then go to System Settings, Privacy & Security, scroll down and click "Open Anyway". On older versions, right-click the app, choose Open, and confirm.
+
+If macOS says the app "is damaged and can't be opened" (that happens with 1.3.0), it isn't actually damaged. Run this once in the Terminal and open it again:
+
+```bash
+xattr -cr /Applications/Cadence.app
+```
 
 To run it from source you need Node.js 20 or newer:
 
